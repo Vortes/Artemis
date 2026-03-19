@@ -3,7 +3,7 @@ CFLAGS   = -std=c11 -Wall -Wextra -Wpedantic -Ivendor -Isrc
 RELEASE  = -O3 -mcpu=native -flto
 DEBUG    = -g -O0 -fsanitize=address -DDEBUG
 
-SRCS     = src/main.c src/arena.c src/scanner.c src/workqueue.c src/threads.c src/safety.c src/tree.c src/report.c
+SRCS     = src/main.c src/arena.c src/scanner.c src/workqueue.c src/threads.c src/safety.c src/tree.c src/report.c src/json.c src/delete.c
 TARGET   = artemis
 
 LDFLAGS  = -framework CoreFoundation

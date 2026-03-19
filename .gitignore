@@ -1,4 +1,4 @@
 tui/node_modules/
 tui/dist/
 ./claude
-*.dSYM/
+*.dSYM/artemis

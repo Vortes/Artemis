@@ -1,0 +1,30 @@
+export const Colors = {
+  bg: "#1a1b26",
+  bgPane: "#16161e",
+  bgHighlight: "#283457",
+  bgSelected: "#3b2a2a",
+  bgReach: "#1e2a3a",
+  bgReachHighlight: "#2a3f5f",
+  bgFrozenHighlight: "#1e2333",
+  bgTitleBar: "#13131a",
+  bgBarEmpty: "#24283b",
+  textPrimary: "#c0caf5",
+  textDim: "#565f89",
+  textMuted: "#414868",
+  textFrozen: "#3b4261",
+  accent: "#7aa2f7",
+  accentDim: "#3d59a1",
+  green: "#9ece6a",
+  yellow: "#e0af68",
+  red: "#f7768e",
+  cyan: "#7dcfff",
+  magenta: "#bb9af7",
+  orange: "#ff9e64",
+  border: "#3b3d52",
+  barFull: "#7aa2f7",
+  barDim: "#29366f",
+  barFrozen: "#252836",
+} as const;
+
+export const depthBarColors = ["#7aa2f7", "#3d79d6", "#2d6abf", "#1d5ba8"];
+export const depthTextColors = ["#c0caf5", "#a9b1d6", "#8890ab", "#6b7394"];

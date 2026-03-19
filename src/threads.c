@@ -51,18 +51,18 @@ static void* worker_thread(void* arg) {
     // Set QoS to USER_INITIATED — strongly hints kernel toward P-core placement.
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
 
-    const char* path = NULL;
-    const char* subdirs[MAX_SUBDIRS_PER_DIR];
+    WorkItem item;
+    WorkItem subdirs[MAX_SUBDIRS_PER_DIR];
 
-    while (wq_pop(pool->queue, &path)) {
-        atomic_store_explicit(&ts->live_path, path, memory_order_relaxed);
+    while (wq_pop(pool->queue, &item)) {
+        atomic_store_explicit(&ts->live_path, item.path, memory_order_relaxed);
         // Skip paths we shouldn't scan (pure string checks, no syscalls)
-        if (should_skip_path(path)) {
+        if (should_skip_path(item.path)) {
             finish_work_item(pool->queue);
             continue;
         }
 
-        int found = scan_directory(ts, path, subdirs, MAX_SUBDIRS_PER_DIR);
+        int found = scan_directory(ts, item.path, item.fileid, subdirs, MAX_SUBDIRS_PER_DIR);
 
         // Push first, THEN decrement active count.
         // This ordering prevents a race where another thread sees

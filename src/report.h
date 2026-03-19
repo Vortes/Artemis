@@ -12,4 +12,7 @@ void report_sizes(TreeNode* root, int top_n, double elapsed_secs,
 // Print Phase 2: cleanup category flagging.
 void report_cleanup(TreeNode* root);
 
+// Emit cleanup categories as a single NDJSON line.
+void report_cleanup_json(TreeNode* root);
+
 #endif // ARTEMIS_REPORT_H

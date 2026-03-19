@@ -7,6 +7,13 @@
 // If not, prints instructions and exits.
 void check_full_disk_access(void);
 
+// Check path safety. Returns:
+//   0  — OK
+//   1  — path does not exist
+//   2  — permission denied (general)
+//   42 — Full Disk Access not granted (TCC)
+int safety_check(const char* path);
+
 // Initialize mount point cache (call once at startup).
 void safety_init_mounts(void);
 

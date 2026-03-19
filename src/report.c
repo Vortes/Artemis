@@ -1,5 +1,6 @@
 #include "report.h"
 #include "tree.h"
+#include "json.h"
 
 #include <sys/vnode.h>
 #include <stdio.h>
@@ -256,4 +257,26 @@ void report_cleanup(TreeNode* root) {
     }
 
     printf("  └──────────────────────────────────────────────────────────\n\n");
+}
+
+void report_cleanup_json(TreeNode* root) {
+    printf("{\"type\":\"cleanup\",\"categories\":[");
+
+    char path_buf[2048] = "";
+    int first = 1;
+
+    for (int i = 0; CLEANUP_CATEGORIES[i].label; i++) {
+        uint64_t size = 0;
+        memset(path_buf, 0, sizeof(path_buf));
+        find_cleanup_node(root, path_buf, 0, CLEANUP_CATEGORIES[i].suffix, &size);
+        if (size > 0) {
+            if (!first) printf(",");
+            printf("{\"label\":");
+            json_write_string(stdout, CLEANUP_CATEGORIES[i].label);
+            printf(",\"size\":%llu}", (unsigned long long)size);
+            first = 0;
+        }
+    }
+
+    printf("]}\n");
 }

@@ -3,6 +3,7 @@
 #include <sys/attr.h>
 #include <sys/mount.h>
 #include <sys/param.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -10,6 +11,65 @@
 #include <string.h>
 #include <errno.h>
 #include <pwd.h>
+
+int safety_check(const char* path) {
+    struct stat st;
+    if (stat(path, &st) != 0) {
+        if (errno == ENOENT) return 1;
+        if (errno == EACCES || errno == EPERM) return 2;
+        return 1;
+    }
+
+    // Check if Full Disk Access is needed for sensitive paths
+    int needs_fda = 0;
+    if (strcmp(path, "/System/Volumes/Data") == 0 ||
+        strncmp(path, "/System/Volumes/Data/", 21) == 0) {
+        needs_fda = 1;
+    } else {
+        // Check if path is under ~/Library
+        const char* home = getenv("HOME");
+        if (!home) {
+            struct passwd* pw = getpwuid(getuid());
+            if (pw) home = pw->pw_dir;
+        }
+        if (home) {
+            size_t hlen = strlen(home);
+            if (strncmp(path, home, hlen) == 0 &&
+                strncmp(path + hlen, "/Library", 8) == 0) {
+                needs_fda = 1;
+            }
+        }
+    }
+
+    if (needs_fda) {
+        // Probe ~/Library/Messages for TCC
+        const char* home = getenv("HOME");
+        if (!home) {
+            struct passwd* pw = getpwuid(getuid());
+            if (pw) home = pw->pw_dir;
+        }
+        if (home) {
+            char probe_path[1024];
+            snprintf(probe_path, sizeof(probe_path), "%s/Library/Messages", home);
+            int fd = open(probe_path, O_RDONLY | O_DIRECTORY);
+            if (fd < 0) {
+                if (errno == EPERM || errno == EACCES) {
+                    return 42;
+                }
+                // ENOENT is fine — no TCC block
+            } else {
+                close(fd);
+            }
+        }
+    }
+
+    // General permission check
+    if (access(path, R_OK | X_OK) != 0) {
+        return 2;
+    }
+
+    return 0;
+}
 
 void check_full_disk_access(void) {
     // Build path to ~/Library/Messages (TCC-protected)

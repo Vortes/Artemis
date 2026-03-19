@@ -1,11 +1,13 @@
 #include "tree.h"
 #include "arena.h"
+#include "json.h"
 #include "khash.h"
 
 #include <sys/vnode.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <errno.h>
 
 // Hash maps: inode → TreeNode*, and inode set for hardlink dedup
 KHASH_MAP_INIT_INT64(inode_map, TreeNode*)
@@ -100,8 +102,9 @@ TreeNode* build_tree(ThreadState* threads, int thread_count, uint64_t root_inode
             node->own_size += size_to_add;
             total_physical += size_to_add;
 
-            // Link child to parent (only once — hardlinks may appear in multiple dirs)
+            // Link child to parent
             TreeNode* parent = get_or_create_node(rec->parent_inode, "(unknown)", VDIR, 0);
+
             if (parent != node && !node->linked) {
                 // Prepend to parent's child list (order doesn't matter for summation)
                 node->next_sibling = parent->first_child;
@@ -136,6 +139,69 @@ TreeNode* tree_find(uint64_t inode) {
 uint64_t tree_total_files(void)         { return total_files; }
 uint64_t tree_total_dirs(void)          { return total_dirs; }
 uint64_t tree_total_physical_size(void) { return total_physical; }
+
+// ---------------------------------------------------------------------------
+// NDJSON emission — iterative pre-order walk of LCRS tree
+//
+// The LCRS tree can have very long sibling chains (directories with thousands
+// of entries). A naive recursive approach overflows the stack on ~4M node
+// trees. Instead we use an explicit stack for depth and iterate siblings.
+// ---------------------------------------------------------------------------
+typedef struct {
+    TreeNode* node;
+    int32_t   parent_id;
+} StackEntry;
+
+void tree_emit_ndjson(TreeNode* root) {
+    if (!root) return;
+
+    // Explicit stack — start with 64 entries, grow as needed
+    size_t stack_cap = 64;
+    size_t stack_top = 0;
+    StackEntry* stack = (StackEntry*)malloc(stack_cap * sizeof(StackEntry));
+    if (!stack) return;
+
+    uint32_t counter = 0;
+    stack[stack_top++] = (StackEntry){ root, -1 };
+
+    while (stack_top > 0) {
+        StackEntry entry = stack[--stack_top];
+        TreeNode* node = entry.node;
+        int32_t parent_id = entry.parent_id;
+
+        // Iterate over all siblings at this level
+        while (node) {
+            uint32_t my_id = counter++;
+
+            int ret = printf("{\"type\":\"node\",\"id\":%u,\"parentId\":%d,\"name\":",
+                             my_id, parent_id);
+            if (json_printf_check(ret) < 0) { free(stack); return; }
+
+            json_write_string(stdout, node->name);
+
+            ret = printf(",\"size\":%llu,\"isDir\":%s}\n",
+                         (unsigned long long)node->rolled_up_size,
+                         (node->type == VDIR) ? "true" : "false");
+            if (json_printf_check(ret) < 0) { free(stack); return; }
+
+            // If this node has children, push them onto the stack
+            // (we'll process them after finishing this sibling chain)
+            if (node->first_child) {
+                if (stack_top >= stack_cap) {
+                    stack_cap *= 2;
+                    StackEntry* new_stack = (StackEntry*)realloc(stack, stack_cap * sizeof(StackEntry));
+                    if (!new_stack) { free(stack); return; }
+                    stack = new_stack;
+                }
+                stack[stack_top++] = (StackEntry){ node->first_child, (int32_t)my_id };
+            }
+
+            node = node->next_sibling;
+        }
+    }
+
+    free(stack);
+}
 
 void tree_destroy(void) {
     if (node_map)      { kh_destroy(inode_map, node_map); node_map = NULL; }

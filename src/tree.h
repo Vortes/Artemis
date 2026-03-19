@@ -19,6 +19,9 @@ uint64_t tree_total_files(void);
 uint64_t tree_total_dirs(void);
 uint64_t tree_total_physical_size(void);
 
+// Emit the tree as NDJSON to stdout (pre-order walk).
+void tree_emit_ndjson(TreeNode* root);
+
 // Clean up tree structures.
 void tree_destroy(void);
 

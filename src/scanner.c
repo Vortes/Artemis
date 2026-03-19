@@ -13,6 +13,13 @@
 // 64KB buffer — sweet spot for M-series unified memory kernel wiring.
 #define SCAN_BUFFER_SIZE (64 * 1024)
 
+// Root volume device ID — set once at startup, used to skip cross-volume dirs.
+static dev_t root_dev = 0;
+
+void scanner_set_root_dev(dev_t dev) {
+    root_dev = dev;
+}
+
 // Attribute list requesting:
 //   Common: returned_attrs, name, object type, file ID
 //   File:   link count, alloc size (only returned for VREG entries)
@@ -23,8 +30,8 @@ static struct attrlist scan_attrlist = {
     .fileattr    = ATTR_FILE_LINKCOUNT | ATTR_FILE_ALLOCSIZE,
 };
 
-int scan_directory(ThreadState* ts, const char* path,
-                   const char** out_subdirs, int max_subdirs) {
+int scan_directory(ThreadState* ts, const char* path, uint64_t dir_fileid,
+                   WorkItem* out_subdirs, int max_subdirs) {
     int subdir_count = 0;
 
     int fd = open(path, O_RDONLY | O_DIRECTORY);
@@ -33,14 +40,19 @@ int scan_directory(ThreadState* ts, const char* path,
         return 0;
     }
 
-    // Get parent directory inode via fstat
-    struct stat dir_stat;
-    if (fstat(fd, &dir_stat) < 0) {
-        ts->error_count++;
-        close(fd);
-        return 0;
+    // Skip directories on different volumes to prevent cross-volume inode collisions.
+    if (root_dev != 0) {
+        struct stat dir_stat;
+        if (fstat(fd, &dir_stat) == 0 && dir_stat.st_dev != root_dev) {
+            close(fd);
+            return 0;
+        }
     }
-    uint64_t parent_inode = (uint64_t)dir_stat.st_ino;
+
+    // Use the getattrlistbulk FILEID passed from the parent scan as parent_inode.
+    // This is consistent with how build_tree() indexes nodes (by FILEID),
+    // avoiding the APFS firmlink mismatch where fstat returns a different inode.
+    uint64_t parent_inode = dir_fileid;
 
     char buf[SCAN_BUFFER_SIZE] __attribute__((aligned(8)));
 
@@ -97,7 +109,6 @@ int scan_directory(ThreadState* ts, const char* path,
                 }
                 if (returned_attrs.fileattr & ATTR_FILE_ALLOCSIZE) {
                     memcpy(&alloc_size, cursor + off, sizeof(alloc_size));
-                    // off += sizeof(alloc_size);  // not needed, we use entry_length to advance
                 }
             }
 
@@ -133,17 +144,17 @@ int scan_directory(ThreadState* ts, const char* path,
             rec->type          = obj_type;
             rec->nlink         = nlink;
             ts->record_count++;
-            
+
             if (alloc_size > 0) {
                 atomic_fetch_add_explicit(&ts->live_scanned_bytes, alloc_size, memory_order_relaxed);
             }
 
-            // ── If directory, build child path for work queue ──
+            // ── If directory, build child work item for work queue ──
             if (obj_type == VDIR) {
                 if (subdir_count < max_subdirs) {
                     size_t path_len = strlen(path);
                     int needs_slash = (path_len > 0 && path[path_len - 1] != '/') ? 1 : 0;
-                    
+
                     size_t child_path_len = path_len + needs_slash + name_len;
                     char* child_path = (char*)arena_alloc(ts->string_arena,
                                                            child_path_len + 1, 1);
@@ -154,7 +165,7 @@ int scan_directory(ThreadState* ts, const char* path,
                         }
                         memcpy(child_path + path_len + needs_slash, raw_name, name_len);
                         child_path[child_path_len] = '\0';
-                        out_subdirs[subdir_count++] = child_path;
+                        out_subdirs[subdir_count++] = (WorkItem){ .path = child_path, .fileid = inode };
                     }
                 }
             }

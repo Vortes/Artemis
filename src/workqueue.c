@@ -4,7 +4,7 @@
 #include <stdio.h>
 
 void wq_init(WorkQueue* wq, int initial_capacity) {
-    wq->paths    = malloc(sizeof(char*) * (size_t)initial_capacity);
+    wq->items    = malloc(sizeof(WorkItem) * (size_t)initial_capacity);
     wq->count    = 0;
     wq->capacity = initial_capacity;
     wq->shutdown = false;
@@ -15,36 +15,36 @@ void wq_init(WorkQueue* wq, int initial_capacity) {
 
 static void wq_grow(WorkQueue* wq) {
     int new_cap = wq->capacity * 2;
-    wq->paths = realloc(wq->paths, sizeof(char*) * (size_t)new_cap);
+    wq->items = realloc(wq->items, sizeof(WorkItem) * (size_t)new_cap);
     wq->capacity = new_cap;
 }
 
-void wq_push(WorkQueue* wq, const char* path) {
+void wq_push(WorkQueue* wq, WorkItem item) {
     pthread_mutex_lock(&wq->mutex);
     if (wq->count >= wq->capacity) wq_grow(wq);
-    wq->paths[wq->count++] = (char*)path;
+    wq->items[wq->count++] = item;
     pthread_cond_signal(&wq->cond);
     pthread_mutex_unlock(&wq->mutex);
 }
 
-void wq_push_batch(WorkQueue* wq, const char** paths, int count) {
+void wq_push_batch(WorkQueue* wq, const WorkItem* items, int count) {
     if (count <= 0) return;
     pthread_mutex_lock(&wq->mutex);
     while (wq->count + count > wq->capacity) wq_grow(wq);
-    memcpy(&wq->paths[wq->count], paths, sizeof(char*) * (size_t)count);
+    memcpy(&wq->items[wq->count], items, sizeof(WorkItem) * (size_t)count);
     wq->count += count;
     // Wake all waiters — there may be multiple items available
     pthread_cond_broadcast(&wq->cond);
     pthread_mutex_unlock(&wq->mutex);
 }
 
-bool wq_pop(WorkQueue* wq, const char** out_path) {
+bool wq_pop(WorkQueue* wq, WorkItem* out_item) {
     pthread_mutex_lock(&wq->mutex);
 
     for (;;) {
         // If there's work, take it
         if (wq->count > 0) {
-            *out_path = wq->paths[--wq->count];
+            *out_item = wq->items[--wq->count];
             atomic_fetch_add(&wq->active_threads, 1);
             pthread_mutex_unlock(&wq->mutex);
             return true;
@@ -74,6 +74,6 @@ int wq_size(WorkQueue* wq) {
 void wq_destroy(WorkQueue* wq) {
     pthread_mutex_destroy(&wq->mutex);
     pthread_cond_destroy(&wq->cond);
-    free(wq->paths);
-    wq->paths = NULL;
+    free(wq->items);
+    wq->items = NULL;
 }
